@@ -1243,6 +1243,8 @@ jobs:
   deploy:
     env_file: [.env, .env.production]
     env: { OVERRIDE: wins }
+    steps:
+      - run: ./deploy.sh
 ```
 
 **Step outputs & variable passing (§8)** — steps append `KEY=VALUE`

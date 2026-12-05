@@ -78,7 +78,7 @@ triggers:                              # Optional. When omitted, manual-only.
   - type: cron
     spec: "0 2 * * 1-5"               # Weekdays at 2 AM
   - type: interval
-    every: 4h                          # Every 4 hours
+    interval: 4h                       # Every 4 hours
   - type: watch_group
     name: "repo-monitor"               # Trigger on watch group events
     event_types: [content_changed]
@@ -97,7 +97,7 @@ jobs:
       - name: compile
         command: cmake --build build/
         working_dir: /src/myapp
-        timeout: 300                   # Per-step timeout (seconds)
+        timeout_seconds: 300           # Per-step timeout (seconds)
 
   test:
     needs: [build]                     # DAG dependency
@@ -116,7 +116,7 @@ jobs:
     steps:
       - name: push
         command: ./scripts/deploy.sh $DEPLOY_TARGET
-        timeout: 120
+        timeout_seconds: 120
 ```
 
 ### Workflow Fields Reference
@@ -165,7 +165,7 @@ steps:
     working_dir: /tmp                   # Optional. Overrides job working_dir.
     env:                                # Optional. Step-level env vars.
       EXTRA: "value"
-    timeout: 300                        # Optional. Per-step timeout (seconds).
+    timeout_seconds: 300                # Optional. Per-step timeout (seconds).
     use_shell: true                     # Optional. Default true. Execute via shell.
 ```
 
@@ -177,7 +177,7 @@ steps:
 | `command` | string | **yes** | — | Shell command to execute |
 | `working_dir` | string | no | Inherit from job/workflow | Working directory |
 | `env` | map[string, string] | no | `{}` | Step-level environment variables |
-| `timeout` | int | no | `kairos.runners.default_timeout_s` | Timeout in seconds |
+| `timeout_seconds` | int or duration | no | `kairos.runners.default_timeout_s` | Timeout: seconds (`300`) or a duration (`5m`) |
 | `use_shell` | bool | no | `true` | Execute via shell (`/bin/sh -c` / `cmd.exe /c`) |
 
 ### Multi-Line Commands
@@ -327,13 +327,13 @@ Fixed-frequency execution using `steady_clock` (drift-immune):
 ```yaml
 triggers:
   - type: interval
-    every: 30m                  # Every 30 minutes
+    interval: 30m               # Every 30 minutes
   - type: interval
-    every: 4h                   # Every 4 hours
+    interval: 4h                # Every 4 hours
     align_to_start: true        # Fire immediately at daemon start
 ```
 
-Duration format: `Xd`, `Xh`, `Xm`, `Xs`, `Xms` (e.g., `2h30m`, `90s`, `500ms`).
+Duration format: `Xd`, `Xh`, `Xm`, `Xs`, `Xms`, alone or combined (e.g., `2h30m`, `90s`, `500ms`). A bare number is seconds. A value that is not a duration, or is zero, is a load error.
 
 ### Date Trigger
 
@@ -988,7 +988,7 @@ jobs:
         command: |
           cmake --preset release
           cmake --build build/release -j$(nproc)
-        timeout: 600
+        timeout_seconds: 600
 
   test:
     needs: [build]
@@ -1022,7 +1022,7 @@ jobs:
     steps:
       - name: fetch-api
         command: python3 extract.py --output /data/raw/$(date +%Y%m%d).json
-        timeout: 1800
+        timeout_seconds: 1800
 
   transform:
     needs: [extract]
@@ -1092,7 +1092,7 @@ triggers:
 steps:
   - name: dump
     command: pg_dump -Fc production > /backups/$(date +%Y%m%d).dump
-    timeout: 3600
+    timeout_seconds: 3600
   - name: upload
     command: |
       aws s3 cp /backups/$(date +%Y%m%d).dump \
