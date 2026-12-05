@@ -931,8 +931,13 @@ TEST_F(McpToolsTest, RunWorkflowWritesAuditEntry) {
                             {{"workflow_id", "wfl-abc123"}});
     EXPECT_EQ(result["run_id"], "run-new-001");
 
+    // stop() joins the writer thread, so an entry the thread has already
+    // taken off the queue is committed before the table is read.
+    // flush() alone only drains what is still queued, and the read then
+    // races the in-flight batch. The thread exits on the fixture's token,
+    // so that must be requested first.
     writer_stop_.request_stop();
-    writer_->flush();
+    writer_->stop();
     persist::QueryReader reader(*db_);
     auto entries = reader.query_audit_log(5);
     ASSERT_GE(entries.size(), 1u);
