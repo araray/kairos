@@ -69,7 +69,8 @@ author: "team@example.com"             # Optional.
 tags: [deploy, production]             # Optional. For filtering.
 
 # ─── Workflow-level environment ────────────────────────────
-env:                                   # Optional. Inherited by all jobs/steps.
+env:                                   # Not implemented for workflows: ignored.
+                                       #   Set `env` on each job or step instead.
   APP_NAME: "myapp"
   BUILD_TYPE: "release"
 
@@ -85,7 +86,7 @@ triggers:                              # Optional. When omitted, manual-only.
   - type: manual                       # Always allow manual runs
 
 # ─── Settings ──────────────────────────────────────────────
-settings:                              # Optional. Per-workflow overrides.
+settings:                              # Not implemented: the whole block is ignored.
   timeout_seconds: 3600                # Max total workflow duration
   max_concurrent_jobs: 4               # Parallelism limit
   default_shell: "/bin/bash"           # Shell for command execution
@@ -128,9 +129,9 @@ jobs:
 | `version` | string | no | `""` | Informational version string |
 | `author` | string | no | `""` | Author attribution |
 | `tags` | list[string] | no | `[]` | Tags for filtering |
-| `env` | map[string, string] | no | `{}` | Workflow-level environment variables |
+| `env` | map[string, string] | no | `{}` | Workflow-level environment variables. **Not implemented** for workflows (ignored); applied for [standalone jobs](#6-standalone-jobs) |
 | `triggers` | list[trigger] | no | `[]` | Scheduling triggers |
-| `settings` | map | no | `{}` | Workflow-level setting overrides |
+| `settings` | map | no | `{}` | Workflow-level setting overrides. **Not implemented** (ignored) |
 | `jobs` | map[string, job] | **yes** | — | Job definitions, keyed by job name |
 
 ---
@@ -150,7 +151,7 @@ jobs:                                  # Required. A mapping: one key per job.
     working_dir: /opt/app               # Optional. Default working directory for all steps.
     env:                                # Optional. Job-level env vars.
       KEY: "value"
-    timeout_seconds: 600               # Optional. Max total job duration.
+    timeout_seconds: 600                # Not implemented: ignored. Set it on each step.
     steps:                              # Required. Ordered list of steps.
       - name: step-1
         command: echo "hello"
@@ -858,6 +859,8 @@ Executes commands via the system shell:
 - **Windows:** `cmd.exe /c "<command>"`
 
 ### Docker Runner (`KAIROS_DOCKER=ON`)
+
+> **Not wired to workflow files yet.** The runner is built with `KAIROS_DOCKER=ON`, but the loader does not read a job's `runner` key, so the job below currently runs with the local shell runner on the host.
 
 Executes commands inside Docker containers:
 
