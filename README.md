@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-20-blue?logo=cplusplus" alt="C++20"/>
   <img src="https://img.shields.io/badge/platforms-Linux%20|%20macOS%20|%20Windows-green" alt="Platforms"/>
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="License"/>
-  <img src="https://img.shields.io/badge/tests-1100+-brightgreen" alt="Tests"/>
+  <img src="https://img.shields.io/badge/tests-1600+-brightgreen" alt="Tests"/>
 </p>
 
 > *"Καιρός (Kairos) — the ancient Greek concept of the opportune, decisive moment."*
@@ -88,14 +88,15 @@ event.type == "content_changed" and matches(event.path, ".*\\.conf$")
 
 ### Agent-Ready (MCP)
 
-14 JSON-RPC 2.0 tools over stdio transport for AI agent integration:
+16 JSON-RPC 2.0 tools over stdio transport for AI agent integration:
 
 ```
-kairos.listWorkflows    kairos.runWorkflow     kairos.explainPlan
-kairos.listJobs         kairos.runJob          kairos.getMetrics
+kairos.listWorkflows    kairos.getWorkflow     kairos.runWorkflow
+kairos.listJobs         kairos.runJob          kairos.explainPlan
 kairos.queryRuns        kairos.getRunDetail    kairos.getRunLogs
 kairos.getStepOutput    kairos.listWatchGroups kairos.getEvents
-kairos.reloadConfig     kairos.watchScanOnce
+kairos.watchScanOnce    kairos.getMetrics      kairos.reloadConfig
+kairos.search
 ```
 
 ### Web Console
@@ -361,7 +362,7 @@ See [`deploy/kairos.toml.example`](deploy/kairos.toml.example) for the complete 
 | [`Authoring.md`](Authoring.md) | Workflow, watch group, and KEL authoring guide |
 | [`deploy/kairos.toml.example`](deploy/kairos.toml.example) | Annotated default configuration reference |
 | [Artwork and diagram assets](assets/README.md) | Approved cobalt/coral identity, palette, editable source, and SVG diagrams |
-| [`docs/DESIGN_SPEC_PART1-7.md`](docs/) | Complete design and architecture specification |
+| [`docs/villa-integration.md`](docs/villa-integration.md) | Villa integration contract v1: registry and trigger digests, timer continuity, occurrence API |
 
 ---
 
@@ -396,7 +397,7 @@ kairos/
 ├── web/                            # Web UI templates + static (embedded at build)
 ├── src/                            # Implementation sources
 ├── tests/                          # Test suite (Google Test)
-│   ├── unit/                       #   ~1100 unit tests
+│   ├── unit/                       #   ~1500 unit tests
 │   ├── integration/                #   Config reload, HTTP, YAML wiring
 │   ├── e2e/                        #   Daemon lifecycle end-to-end
 │   └── helpers/                    #   Test utilities
