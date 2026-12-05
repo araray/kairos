@@ -33,6 +33,12 @@
 
 [kairos]
 
+# Paths in this file: a leading "~" or "~/" is the home directory of the
+# user running Kairos ($HOME, else the account's passwd entry). Nothing
+# else is expanded — no "$VAR", no "~otheruser". The packages and the
+# container image run Kairos as a service account without a home, and
+# install this file with data_dir and db_path set under /var/lib/kairos.
+
 # Data directory for runtime state (database, lock file, samples).
 # MANDATORY — must be set via config, env, or CLI.
 #   Env: KAIROS_DATA__DIR

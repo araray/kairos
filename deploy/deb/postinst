@@ -32,6 +32,13 @@ if [ ! -f /etc/kairos/kairos.toml ]; then
         install -D -m 644 -o kairos -g kairos \
             /usr/share/kairos/kairos.toml.example \
             /etc/kairos/kairos.toml
+        # The example keeps state under the invoking user's home
+        # ("~/.local/share/kairos"). The service account has no home
+        # directory and the unit may only write under /var/lib/kairos.
+        sed -i -E \
+            -e 's|^data_dir[[:space:]]*=.*|data_dir = "/var/lib/kairos"|' \
+            -e 's|^db_path[[:space:]]*=.*|db_path  = "/var/lib/kairos/kairos.db"|' \
+            /etc/kairos/kairos.toml
     fi
 fi
 

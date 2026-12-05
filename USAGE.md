@@ -136,6 +136,8 @@ data_dir = "~/.local/share/kairos"
 db_path  = "~/.local/share/kairos/kairos.db"
 ```
 
+A leading `~` in a path value is the home directory of the user running Kairos; nothing else is expanded.
+
 Everything else has sensible defaults. See `deploy/kairos.toml.example` for the full reference with all keys documented.
 
 ### Key Configuration Sections

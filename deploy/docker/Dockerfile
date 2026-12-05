@@ -59,8 +59,17 @@ COPY --from=builder /install/share/kairos/ /usr/share/kairos/
 RUN mkdir -p /var/lib/kairos /var/log/kairos /etc/kairos \
     && chown -R kairos:kairos /var/lib/kairos /var/log/kairos
 
-# Default config.
+# Default config. The example keeps state under the invoking user's home
+# ("~/.local/share/kairos"); the service account has none, so point the
+# image's copy at the data directory created above. The greps fail the
+# build if the example's keys ever stop matching the substitutions.
 COPY deploy/kairos.toml.example /etc/kairos/kairos.toml
+RUN sed -i -E \
+        -e 's|^data_dir[[:space:]]*=.*|data_dir = "/var/lib/kairos"|' \
+        -e 's|^db_path[[:space:]]*=.*|db_path  = "/var/lib/kairos/kairos.db"|' \
+        /etc/kairos/kairos.toml \
+    && grep -qx 'data_dir = "/var/lib/kairos"' /etc/kairos/kairos.toml \
+    && grep -qx 'db_path  = "/var/lib/kairos/kairos.db"' /etc/kairos/kairos.toml
 # Villa integration (contract v1) config: HTTP on 0.0.0.0:8420, UTC,
 # auto_reload off, state under /var/lib/kairos. Token via env
 # KAIROS_KAIROS_HTTP_API__TOKEN.
