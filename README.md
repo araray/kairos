@@ -174,7 +174,7 @@ EOF
 cat > /tmp/kairos/workflows/hello.yaml << 'EOF'
 name: hello-world
 jobs:
-  - name: greet
+  greet:
     steps:
       - name: say-hello
         command: echo "Hello from Kairos!"
