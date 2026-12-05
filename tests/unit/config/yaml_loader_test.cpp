@@ -12,8 +12,13 @@
 
 #include "test_helpers.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace kairos::config {
 namespace {
@@ -218,6 +223,90 @@ jobs:
     ASSERT_TRUE(r.ok());
     ASSERT_TRUE(r.workflows[0].jobs[0].steps[0].timeout.has_value());
     EXPECT_EQ(r.workflows[0].jobs[0].steps[0].timeout->count(), 300);
+}
+
+// ── Durations ───────────────────────────────────────────────────────────
+
+/// A workflow with one interval trigger whose `interval` is `value`.
+YamlLoadResult load_interval(const std::string& value) {
+    return load_workflow_string(
+        "name: \"every\"\n"
+        "triggers:\n"
+        "  - type: interval\n"
+        "    interval: \"" + value + "\"\n"
+        "jobs:\n"
+        "  tick:\n"
+        "    steps:\n"
+        "      - name: \"tick\"\n"
+        "        run: \"true\"\n");
+}
+
+TEST(YamlLoaderTest, IntervalTriggerDurationForms) {
+    using std::chrono::milliseconds;
+    const std::vector<std::pair<std::string, milliseconds>> cases = {
+        {"90",     milliseconds{90'000}},       // bare integer: seconds
+        {"90s",    milliseconds{90'000}},
+        {"15m",    milliseconds{900'000}},
+        {"4h",     milliseconds{14'400'000}},
+        {"1d",     milliseconds{86'400'000}},
+        {"500ms",  milliseconds{500}},
+        {"2h30m",  milliseconds{9'000'000}},    // was read as 2 seconds
+        {"1h 30m", milliseconds{5'400'000}},
+        {"5 m",    milliseconds{300'000}},
+    };
+    for (const auto& [text, expected] : cases) {
+        SCOPED_TRACE(text);
+        auto r = load_interval(text);
+        ASSERT_TRUE(r.ok()) << r.errors[0].message;
+        ASSERT_EQ(r.triggers.size(), 1u);
+        ASSERT_TRUE(std::holds_alternative<engine::IntervalTrigger>(
+            r.triggers[0].spec));
+        EXPECT_EQ(std::get<engine::IntervalTrigger>(
+                      r.triggers[0].spec).interval, expected);
+    }
+}
+
+TEST(YamlLoaderTest, IntervalTriggerRejectsWhatIsNotADuration) {
+    // Each of these used to load: as 0 seconds ("abc"), or as the leading
+    // digits ("5 minutes" → 5 s, "1.5h" → 1 s). A trigger that fires
+    // continuously is worse than a file that does not load.
+    for (const char* text : {"abc", "5 minutes", "1.5h", "-5m", "1h30",
+                             "30 20", "h", "0", "0s", "0h0m"}) {
+        SCOPED_TRACE(text);
+        auto r = load_interval(text);
+        EXPECT_FALSE(r.ok());
+        EXPECT_TRUE(r.triggers.empty());
+        ASSERT_FALSE(r.errors.empty());
+        EXPECT_NE(r.errors[0].message.find("Invalid interval"),
+                  std::string::npos) << r.errors[0].message;
+    }
+}
+
+TEST(YamlLoaderTest, StepTimeoutAcceptsDurationUnits) {
+    auto r = load_workflow_string(R"(
+name: "timeouts"
+jobs:
+  slow:
+    steps:
+      - name: "minutes"
+        run: "sleep 999"
+        timeout_seconds: 5m
+      - name: "compound"
+        run: "sleep 999"
+        timeout_seconds: 1h30m
+      - name: "plain"
+        run: "sleep 999"
+        timeout_seconds: 45
+)");
+
+    ASSERT_TRUE(r.ok()) << r.errors[0].message;
+    const auto& steps = r.workflows[0].jobs[0].steps;
+    ASSERT_TRUE(steps[0].timeout.has_value());
+    EXPECT_EQ(steps[0].timeout->count(), 300);   // was read as 5 seconds
+    ASSERT_TRUE(steps[1].timeout.has_value());
+    EXPECT_EQ(steps[1].timeout->count(), 5400);
+    ASSERT_TRUE(steps[2].timeout.has_value());
+    EXPECT_EQ(steps[2].timeout->count(), 45);
 }
 
 TEST(YamlLoaderTest, ParseWorkflowContinueOnError) {

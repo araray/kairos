@@ -17,9 +17,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdint>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <limits>
+#include <optional>
 #include <regex>
 #include <sstream>
 #include <stdexcept>
@@ -148,24 +152,88 @@ std::unordered_map<std::string, std::string> read_env_map(
     return result;
 }
 
-/// Parse a duration string like "300", "5m", "1h", "30s" into seconds.
-/// Returns seconds. Falls back to interpreting as raw seconds.
+/// Parse a duration, strictly.
+///
+/// Accepted: a bare non-negative integer (seconds), or one or more
+/// "<integer><unit>" parts — unit d, h, m, s or ms — optionally separated
+/// by spaces: "90", "90s", "15m", "4h", "1d", "2h30m", "1h 30m", "500ms".
+///
+/// Anything else yields nullopt. Reading the leading digits instead, as
+/// std::stoll does, turns "2h30m" into 2 seconds and "abc" into 0 — for
+/// an interval trigger, a workflow that fires continuously.
+std::optional<std::chrono::milliseconds> parse_duration(const std::string& text) {
+    constexpr int64_t kMaxMs = std::numeric_limits<int64_t>::max();
+    const auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
+    const auto is_space = [](char c) { return c == ' ' || c == '\t'; };
+
+    std::size_t pos = 0;
+    std::size_t end = text.size();
+    while (pos < end && is_space(text[pos])) ++pos;
+    while (end > pos && is_space(text[end - 1])) --end;
+    if (pos == end) return std::nullopt;
+
+    int64_t total_ms = 0;
+    int parts = 0;
+    while (pos < end) {
+        // <integer>
+        const std::size_t digits_start = pos;
+        int64_t value = 0;
+        while (pos < end && is_digit(text[pos])) {
+            const int64_t digit = text[pos] - '0';
+            if (value > (kMaxMs - digit) / 10) return std::nullopt;
+            value = value * 10 + digit;
+            ++pos;
+        }
+        if (pos == digits_start) return std::nullopt;
+        while (pos < end && is_space(text[pos])) ++pos;
+
+        // <unit>
+        int64_t unit_ms = 0;
+        if (pos == end) {
+            // No unit means seconds, but only for a value that is a single
+            // integer: "90" is 90 seconds, "1h 30" is a mistake.
+            if (parts != 0) return std::nullopt;
+            unit_ms = 1000;
+        } else if (text.compare(pos, 2, "ms") == 0) {
+            unit_ms = 1;
+            pos += 2;
+        } else {
+            switch (text[pos]) {
+                case 's': unit_ms = 1000; break;
+                case 'm': unit_ms = 60 * 1000; break;
+                case 'h': unit_ms = 3600 * 1000; break;
+                case 'd': unit_ms = 86400LL * 1000; break;
+                default: return std::nullopt;
+            }
+            ++pos;
+        }
+
+        if (value > kMaxMs / unit_ms) return std::nullopt;
+        const int64_t part_ms = value * unit_ms;
+        if (total_ms > kMaxMs - part_ms) return std::nullopt;
+        total_ms += part_ms;
+        ++parts;
+
+        while (pos < end && is_space(text[pos])) ++pos;
+    }
+
+    return std::chrono::milliseconds{total_ms};
+}
+
+/// Parse a duration string like "300", "5m", "1h", "30s" into seconds,
+/// leniently: a value that is not a duration is read as its leading
+/// integer (seconds), or 0. Use parse_duration() where a bad value must
+/// be reported.
 std::chrono::seconds parse_duration_seconds(const std::string& s) {
     if (s.empty()) return std::chrono::seconds{0};
 
-    // Try regex: number + optional unit suffix.
-    static const std::regex re(R"((\d+)\s*(s|m|h|d)?)");
-    std::smatch match;
-    if (std::regex_match(s, match, re)) {
-        int64_t val = std::stoll(match[1].str());
-        std::string unit = match[2].str();
-        if (unit == "m") return std::chrono::seconds{val * 60};
-        if (unit == "h") return std::chrono::seconds{val * 3600};
-        if (unit == "d") return std::chrono::seconds{val * 86400};
-        return std::chrono::seconds{val};  // "s" or no suffix.
+    // A well-formed duration means the same thing everywhere. Sub-second
+    // values round up: this result has one-second resolution.
+    if (auto strict = parse_duration(s)) {
+        return std::chrono::ceil<std::chrono::seconds>(*strict);
     }
 
-    // Fallback: parse as integer seconds.
+    // Not a duration: the long-standing lenient reading.
     try {
         return std::chrono::seconds{std::stoll(s)};
     } catch (...) {
@@ -180,14 +248,17 @@ std::optional<std::chrono::seconds> parse_timeout(
     if (!node[key]) return std::nullopt;
     if (node[key].IsScalar()) {
         auto s = node[key].as<std::string>();
-        // Try as pure integer first.
+        // A well-formed duration first: "5m" is 300 seconds. std::stoll
+        // below would stop at the unit and return 5.
+        if (auto strict = parse_duration(s)) {
+            return std::chrono::ceil<std::chrono::seconds>(*strict);
+        }
+        // Not a duration: keep the long-standing lenient reading (the
+        // leading integer, as seconds) so existing files load as before.
         try {
             auto val = std::stoll(s);
             return std::chrono::seconds{val};
         } catch (...) {}
-        // Try as duration string.
-        auto dur = parse_duration_seconds(s);
-        if (dur.count() > 0) return dur;
     }
     return std::nullopt;
 }
@@ -561,10 +632,19 @@ std::vector<TimerEntry> parse_triggers(
                 continue;
             }
 
-            auto secs = parse_duration_seconds(interval_str);
+            // Strict: a value that is not a duration, or is zero, must not
+            // become a trigger. Read leniently, "2h30m" fired every 2
+            // seconds and a typo every 0 seconds.
+            auto interval = parse_duration(interval_str);
+            if (!interval || interval->count() <= 0) {
+                errors.push_back({file, path,
+                    "Invalid interval '" + interval_str +
+                    "' (expected a duration greater than zero, such as "
+                    "30s, 15m, 4h, 1d, 2h30m or 500ms)"});
+                continue;
+            }
             IntervalTrigger it;
-            it.interval = std::chrono::duration_cast<
-                std::chrono::milliseconds>(secs);
+            it.interval = *interval;
             it.align_to_start = opt_bool(trig, "align_to_start", false);
             entry.spec = it;
 
