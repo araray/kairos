@@ -309,6 +309,44 @@ jobs:
     EXPECT_EQ(steps[2].timeout->count(), 45);
 }
 
+TEST(YamlLoaderTest, DateTriggerKeySpellings) {
+    // `at` is the spelling in the design spec (§10.3.3) and the authoring
+    // guide; `date` and `fire_at` name the same thing.
+    const auto load = [](const std::string& key) {
+        return load_workflow_string(
+            "name: \"once\"\n"
+            "triggers:\n"
+            "  - type: date\n"
+            "    " + key + ": \"2030-06-15T14:30:00Z\"\n"
+            "jobs:\n"
+            "  run:\n"
+            "    steps:\n"
+            "      - name: \"run\"\n"
+            "        run: \"true\"\n");
+    };
+
+    std::vector<std::chrono::system_clock::time_point> fire_times;
+    for (const char* key : {"at", "date", "fire_at"}) {
+        SCOPED_TRACE(key);
+        auto r = load(key);
+        ASSERT_TRUE(r.ok()) << r.errors[0].message;
+        ASSERT_EQ(r.triggers.size(), 1u);
+        ASSERT_TRUE(std::holds_alternative<engine::DateTrigger>(
+            r.triggers[0].spec));
+        fire_times.push_back(
+            std::get<engine::DateTrigger>(r.triggers[0].spec).fire_at);
+    }
+    EXPECT_EQ(fire_times[0], fire_times[1]);
+    EXPECT_EQ(fire_times[0], fire_times[2]);
+    // 2030-06-15T14:30:00Z
+    EXPECT_EQ(std::chrono::duration_cast<std::chrono::seconds>(
+                  fire_times[0].time_since_epoch()).count(), 1907764200);
+
+    auto missing = load("when");
+    EXPECT_FALSE(missing.ok());
+    EXPECT_TRUE(missing.triggers.empty());
+}
+
 TEST(YamlLoaderTest, ParseWorkflowContinueOnError) {
     auto r = load_workflow_string(R"(
 name: "resilient"

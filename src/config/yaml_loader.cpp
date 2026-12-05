@@ -657,13 +657,18 @@ std::vector<TimerEntry> parse_triggers(
             // Date triggers are parsed but not commonly used.
             // Accept ISO 8601 string.
             std::string date_str;
+            // `at` is the spelling in the design spec (§10.3.3) and in
+            // Authoring.md; `date` and `fire_at` are accepted as well.
             if (trig["date"] && trig["date"].IsScalar()) {
                 date_str = trig["date"].as<std::string>();
+            } else if (trig["at"] && trig["at"].IsScalar()) {
+                date_str = trig["at"].as<std::string>();
             } else if (trig["fire_at"] && trig["fire_at"].IsScalar()) {
                 date_str = trig["fire_at"].as<std::string>();
             } else {
                 errors.push_back({file, path,
-                    "Date trigger must have 'date' or 'fire_at' ISO 8601 time"});
+                    "Date trigger must have an ISO 8601 time in 'at' "
+                    "(or 'date' / 'fire_at')"});
                 continue;
             }
 
