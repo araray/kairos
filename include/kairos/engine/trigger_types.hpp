@@ -110,6 +110,28 @@ using TriggerSpec = std::variant<CronTrigger, IntervalTrigger, DateTrigger>;
     }, spec);
 }
 
+/// Describe an interval for display: "every 30m", "every 2h 30m",
+/// "every 1m 30s", "every 500ms". Hours are the largest unit and zero
+/// parts are left out, so an interval is never shown as a rounder one
+/// than it is ("every 1m" for 90 seconds).
+[[nodiscard]] inline std::string interval_label(
+    std::chrono::milliseconds interval)
+{
+    auto ms = interval.count();
+    if (ms <= 0) return "every 0s";
+
+    const auto hours   = ms / 3'600'000; ms %= 3'600'000;
+    const auto minutes = ms / 60'000;    ms %= 60'000;
+    const auto seconds = ms / 1'000;     ms %= 1'000;
+
+    std::string label = "every";
+    if (hours)   label += " " + std::to_string(hours) + "h";
+    if (minutes) label += " " + std::to_string(minutes) + "m";
+    if (seconds) label += " " + std::to_string(seconds) + "s";
+    if (ms)      label += " " + std::to_string(ms) + "ms";
+    return label;
+}
+
 // ── Timer entry for the scheduler's priority queue ──────────────────────
 
 /// A timer entry in the scheduler's min-heap.

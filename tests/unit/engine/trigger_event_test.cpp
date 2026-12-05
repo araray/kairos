@@ -239,3 +239,23 @@ TEST(MisfirePolicyTest, Parse) {
     EXPECT_EQ(parse_misfire_policy("run_all"), MisfirePolicy::RunAll);
     EXPECT_EQ(parse_misfire_policy("unknown"), MisfirePolicy::Coalesce);
 }
+
+// ── Interval label ──────────────────────────────────────────────────────
+
+TEST(IntervalLabelTest, ExactIntervalsReadAsBefore) {
+    using namespace std::chrono_literals;
+    EXPECT_EQ(interval_label(5s), "every 5s");
+    EXPECT_EQ(interval_label(30min), "every 30m");
+    EXPECT_EQ(interval_label(4h), "every 4h");
+    EXPECT_EQ(interval_label(24h), "every 24h");
+}
+
+TEST(IntervalLabelTest, DoesNotRoundToACoarserUnit) {
+    using namespace std::chrono_literals;
+    EXPECT_EQ(interval_label(90s), "every 1m 30s");       // was "every 1m"
+    EXPECT_EQ(interval_label(2h + 30min), "every 2h 30m"); // was "every 2h"
+    EXPECT_EQ(interval_label(500ms), "every 500ms");      // was "every 0s"
+    EXPECT_EQ(interval_label(1h + 1s), "every 1h 1s");
+    EXPECT_EQ(interval_label(1500ms), "every 1s 500ms");
+    EXPECT_EQ(interval_label(0ms), "every 0s");
+}

@@ -239,12 +239,8 @@ static NextFireInfo compute_next_fire(const engine::TimerEntry& t)
         using T = std::decay_t<decltype(s)>;
         if constexpr (std::is_same_v<T, engine::CronTrigger>)
             return s.expression;
-        if constexpr (std::is_same_v<T, engine::IntervalTrigger>) {
-            auto secs = s.interval.count() / 1000;
-            if (secs < 60) return fmt::format("every {}s", secs);
-            if (secs < 3600) return fmt::format("every {}m", secs / 60);
-            return fmt::format("every {}h", secs / 3600);
-        }
+        if constexpr (std::is_same_v<T, engine::IntervalTrigger>)
+            return engine::interval_label(s.interval);
         if constexpr (std::is_same_v<T, engine::DateTrigger>) {
             if (s.fired) return "(exhausted)";
             // Format fire_at as ISO.

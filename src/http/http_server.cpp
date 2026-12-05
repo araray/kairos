@@ -177,12 +177,8 @@ TriggerInfo trigger_info(const engine::TimerEntry& t,
         using T = std::decay_t<decltype(s)>;
         if constexpr (std::is_same_v<T, engine::CronTrigger>)
             return s.expression;
-        if constexpr (std::is_same_v<T, engine::IntervalTrigger>) {
-            auto secs = s.interval.count() / 1000;
-            if (secs < 60) return "every " + std::to_string(secs) + "s";
-            if (secs < 3600) return "every " + std::to_string(secs / 60) + "m";
-            return "every " + std::to_string(secs / 3600) + "h";
-        }
+        if constexpr (std::is_same_v<T, engine::IntervalTrigger>)
+            return engine::interval_label(s.interval);
         if constexpr (std::is_same_v<T, engine::DateTrigger>) {
             if (s.fired) return "(exhausted)";
             return platform::format_display_time(s.fire_at,
