@@ -77,17 +77,7 @@ namespace kairos::cli {
 
 namespace {
 
-/// Resolve a YAML directory path relative to the config file directory.
-static fs::path resolve_yaml_dir(
-    const fs::path& config_file,
-    const std::string& dir_value)
-{
-    fs::path p(dir_value);
-    if (p.is_absolute()) return p;
-    auto config_dir = config_file.parent_path();
-    if (config_dir.empty()) config_dir = ".";
-    return config_dir / p;
-}
+using config::resolve_yaml_dir;
 
 /// Global timezone config for display — set once per command from the
 /// loaded ConfigState. Defaults to "local" if no config is loaded.
@@ -1072,7 +1062,8 @@ int run(int argc, char** argv) {
             log_cfg.json_format = !platform::is_tty();
         }
 
-        log_cfg.file_path = cfg->global.get<std::string>("kairos.logging.file", "");
+        log_cfg.file_path = config::expand_user_path(
+            cfg->global.get<std::string>("kairos.logging.file", "")).string();
         log_cfg.max_file_size_mb = static_cast<size_t>(
             cfg->global.get<int>("kairos.logging.max_file_size_mb", 100));
         log_cfg.max_files = static_cast<size_t>(

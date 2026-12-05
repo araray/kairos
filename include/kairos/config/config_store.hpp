@@ -60,6 +60,28 @@ confy::Value build_kairos_defaults();
 std::filesystem::path resolve_config_path(
     const std::string& cli_override = "");
 
+/// Expand a leading "~" in a path value taken from the configuration.
+///
+///   "~"       → the user's home directory
+///   "~/rest"  → <home>/rest            (on Windows also "~\rest")
+///
+/// Every other value — absolute, relative, or the "~user/..." form — is
+/// returned unchanged. The home directory is $HOME, falling back to the
+/// current user's passwd entry (POSIX), or %USERPROFILE% (Windows). When
+/// no home directory can be determined the value is returned unchanged.
+///
+/// TOML does no shell expansion, so without this a value such as
+/// "~/.local/share/kairos" names a directory literally called "~" under
+/// the process's working directory.
+[[nodiscard]] std::filesystem::path expand_user_path(const std::string& value);
+
+/// Resolve a workflows / watch-groups directory value from the config:
+/// expand a leading "~", keep an absolute path as it is, and resolve a
+/// relative path against the directory that holds the config file.
+[[nodiscard]] std::filesystem::path resolve_yaml_dir(
+    const std::filesystem::path& config_file,
+    const std::string& dir_value);
+
 /// Load all configuration: global TOML + semantic validation.
 /// Returns LoadResult with either a valid ConfigState or all validation errors.
 LoadResult load_config(

@@ -4,11 +4,15 @@
 // ╚════════════════════════════════════════════════════════════════════════════╝
 
 #include "kairos/config/config_store.hpp"
+#include "kairos/platform/environment.hpp"
 #include "test_helpers.hpp"
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <fstream>
+#include <optional>
+#include <string>
 
 namespace kairos::config {
 
@@ -139,6 +143,107 @@ TEST(ConfigLoad, NonExistentConfigFileUsesDefaults) {
     // Since mandatory keys have empty-string defaults, this may succeed.
     // The behavior depends on whether confy-cpp treats empty string as "present".
     EXPECT_TRUE(result.ok() || !result.errors.empty());
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// "~" in path values
+// ═══════════════════════════════════════════════════════════════════════════
+
+namespace {
+
+#if defined(_WIN32)
+constexpr const char* kHomeVar = "USERPROFILE";
+#else
+constexpr const char* kHomeVar = "HOME";
+#endif
+
+/// Point the home directory at `home` for one test; restore it afterwards.
+class ScopedHome {
+public:
+    explicit ScopedHome(const std::filesystem::path& home)
+        : saved_(platform::get_env(kHomeVar))
+    {
+        platform::set_env(kHomeVar, home.string().c_str());
+    }
+    ~ScopedHome() {
+        if (saved_) platform::set_env(kHomeVar, saved_->c_str());
+        else platform::unset_env(kHomeVar);
+    }
+    ScopedHome(const ScopedHome&) = delete;
+    ScopedHome& operator=(const ScopedHome&) = delete;
+
+private:
+    std::optional<std::string> saved_;
+};
+
+}  // namespace
+
+TEST(ExpandUserPath, BareTildeIsTheHomeDirectory) {
+    testing::TempDir tmp;
+    ScopedHome home(tmp.path());
+    EXPECT_EQ(expand_user_path("~"), tmp.path());
+}
+
+TEST(ExpandUserPath, TildeSlashExtendsTheHomeDirectory) {
+    testing::TempDir tmp;
+    ScopedHome home(tmp.path());
+    EXPECT_EQ(expand_user_path("~/.local/share/kairos"),
+              tmp.path() / ".local" / "share" / "kairos");
+    // Repeated separators must not turn the remainder into a rooted
+    // path that replaces the home directory.
+    EXPECT_EQ(expand_user_path("~//data"), tmp.path() / "data");
+    EXPECT_EQ(expand_user_path("~/"), tmp.path());
+}
+
+TEST(ExpandUserPath, OtherValuesAreLeftUnchanged) {
+    testing::TempDir tmp;
+    ScopedHome home(tmp.path());
+    const auto absolute = tmp.path() / "var" / "lib" / "kairos";
+    EXPECT_EQ(expand_user_path(""), std::filesystem::path());
+    EXPECT_EQ(expand_user_path(absolute.string()), absolute);
+    EXPECT_EQ(expand_user_path("workflows"),
+              std::filesystem::path("workflows"));
+    EXPECT_EQ(expand_user_path("./data/~/x"),
+              std::filesystem::path("./data/~/x"));
+    // "~user" names another account's home and "~name" may be a plain
+    // file name; neither is the current user's home.
+    EXPECT_EQ(expand_user_path("~other/data"),
+              std::filesystem::path("~other/data"));
+    EXPECT_EQ(expand_user_path("~backup"),
+              std::filesystem::path("~backup"));
+}
+
+TEST(ResolveYamlDir, ExpandsTildeAndResolvesAgainstTheConfigDirectory) {
+    testing::TempDir tmp;
+    ScopedHome home(tmp.path());
+    const auto cfg = tmp.path() / "etc" / "kairos.toml";
+    const auto absolute = tmp.path() / "srv" / "flows";
+
+    EXPECT_EQ(resolve_yaml_dir(cfg, "~/flows"), tmp.path() / "flows");
+    EXPECT_EQ(resolve_yaml_dir(cfg, absolute.string()), absolute);
+    EXPECT_EQ(resolve_yaml_dir(cfg, "workflows"),
+              tmp.path() / "etc" / "workflows");
+    // A bare file name has no parent directory: relative to the cwd.
+    EXPECT_EQ(resolve_yaml_dir("kairos.toml", "workflows"),
+              std::filesystem::path("./workflows"));
+}
+
+TEST(ConfigLoad, ExpandsTildeInDataDirAndDbPath) {
+    testing::TempDir tmp;
+    ScopedHome home(tmp.path());
+    auto cfg_file = tmp.create_file("kairos.toml", R"(
+[kairos]
+data_dir = "~/.local/share/kairos"
+db_path  = "~/.local/share/kairos/kairos.db"
+)");
+
+    auto result = load_config(cfg_file);
+    ASSERT_TRUE(result.ok()) << "Errors: " << (result.errors.empty() ? "none" :
+                                                 result.errors[0].message);
+
+    const auto data = tmp.path() / ".local" / "share" / "kairos";
+    EXPECT_EQ(result.state->data_dir, data);
+    EXPECT_EQ(result.state->db_path, data / "kairos.db");
 }
 
 }  // namespace kairos::config

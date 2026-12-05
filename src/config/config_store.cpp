@@ -9,10 +9,91 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <optional>
+
+#if !defined(_WIN32)
+#include <pwd.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
 namespace kairos::config {
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Path values from the configuration
+// ═══════════════════════════════════════════════════════════════════════════
+
+namespace {
+
+/// Home directory of the current user, or nullopt when unknown.
+std::optional<std::string> home_directory() {
+#if defined(_WIN32)
+    if (auto profile = platform::get_env("USERPROFILE");
+        profile && !profile->empty()) {
+        return profile;
+    }
+    return std::nullopt;
+#else
+    if (auto home = platform::get_env("HOME"); home && !home->empty()) {
+        return home;
+    }
+    // A service started without HOME still has a passwd entry.
+    struct passwd pwd {};
+    struct passwd* found = nullptr;
+    char buf[4096];
+    if (::getpwuid_r(::getuid(), &pwd, buf, sizeof(buf), &found) == 0 &&
+        found != nullptr && found->pw_dir != nullptr &&
+        found->pw_dir[0] != '\0') {
+        return std::string(found->pw_dir);
+    }
+    return std::nullopt;
+#endif
+}
+
+constexpr bool is_separator(char c) noexcept {
+#if defined(_WIN32)
+    return c == '/' || c == '\\';
+#else
+    return c == '/';
+#endif
+}
+
+}  // namespace
+
+std::filesystem::path expand_user_path(const std::string& value) {
+    if (value.empty() || value[0] != '~') return fs::path(value);
+
+    // Only "~" and "~/..." name the current user's home. "~user/..." and
+    // file names that merely start with '~' are left alone.
+    if (value.size() > 1 && !is_separator(value[1])) return fs::path(value);
+
+    auto home = home_directory();
+    if (!home) return fs::path(value);
+
+    // Skip the separator(s): appending a rooted remainder would replace
+    // the home directory instead of extending it.
+    std::size_t rest = 1;
+    while (rest < value.size() && is_separator(value[rest])) ++rest;
+
+    fs::path result(*home);
+    if (rest < value.size()) result /= value.substr(rest);
+    return result;
+}
+
+std::filesystem::path resolve_yaml_dir(
+    const std::filesystem::path& config_file,
+    const std::string& dir_value)
+{
+    fs::path p = expand_user_path(dir_value);
+    if (p.is_absolute()) return p;
+
+    // Resolve relative to the config file's parent directory.
+    auto config_dir = config_file.parent_path();
+    if (config_dir.empty()) config_dir = ".";
+    return config_dir / p;
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Config file path resolution (§6.2, Step 1)
@@ -103,8 +184,10 @@ LoadResult load_config(
         // Build ConfigState snapshot.
         auto state = std::make_shared<ConfigState>();
         state->config_file_path = config_path;
-        state->data_dir = cfg.get<std::string>("kairos.data_dir", ".");
-        state->db_path  = cfg.get<std::string>("kairos.db_path", "./kairos.db");
+        state->data_dir = expand_user_path(
+            cfg.get<std::string>("kairos.data_dir", "."));
+        state->db_path  = expand_user_path(
+            cfg.get<std::string>("kairos.db_path", "./kairos.db"));
         state->global   = std::move(cfg);
         state->schema_version = 0;  // Set after migration
 

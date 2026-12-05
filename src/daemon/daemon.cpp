@@ -79,21 +79,7 @@ namespace fs = std::filesystem;
 
 // ── YAML loading helper ─────────────────────────────────────────────────
 
-/// Resolve a YAML directory path relative to the config file directory.
-/// If the path is absolute, use it as-is. Otherwise, resolve relative to
-/// the config file's parent directory.
-static fs::path resolve_yaml_dir(
-    const fs::path& config_file,
-    const std::string& dir_value)
-{
-    fs::path p(dir_value);
-    if (p.is_absolute()) return p;
-
-    // Resolve relative to config file's parent directory.
-    auto config_dir = config_file.parent_path();
-    if (config_dir.empty()) config_dir = ".";
-    return config_dir / p;
-}
+using config::resolve_yaml_dir;
 
 /// Load workflows and watch groups from YAML directories using the
 /// YAML loader. Returns a WorkflowRegistry built from the loaded defs.
@@ -525,12 +511,14 @@ int run_daemon(std::shared_ptr<const kairos::config::ConfigState> config) {
 
     bool vault_enabled = secrets_backend == "vault";
     if (vault_enabled) {
-        std::string vault_file = config->global.get<std::string>(
-            "kairos.vault.file", "");
+        std::string vault_file = config::expand_user_path(
+            config->global.get<std::string>(
+                "kairos.vault.file", "")).string();
         std::string password_env = config->global.get<std::string>(
             "kairos.vault.password_env", "KAIROS_VAULT_PASSWORD");
-        std::string password_file = config->global.get<std::string>(
-            "kairos.vault.password_file", "");
+        std::string password_file = config::expand_user_path(
+            config->global.get<std::string>(
+                "kairos.vault.password_file", "")).string();
 
         // Resolve password: password_file takes precedence over env var.
         std::string vault_password;
@@ -912,8 +900,9 @@ int run_daemon(std::shared_ptr<const kairos::config::ConfigState> config) {
 
         // Web asset root (Roadmap §3.1): explicit override, else
         // <data_dir>/web when present; otherwise embedded assets only.
-        http_cfg.web_root = config->global.get<std::string>(
-            "kairos.http.web_root", "");
+        http_cfg.web_root = config::expand_user_path(
+            config->global.get<std::string>(
+                "kairos.http.web_root", "")).string();
         if (http_cfg.web_root.empty()) {
             auto web_candidate = config->data_dir / "web";
             std::error_code web_ec;
