@@ -49,7 +49,7 @@ A workflow is a directed acyclic graph (DAG) of jobs. Each job contains an order
 # workflows/hello.yaml
 name: hello-world
 jobs:
-  - name: greet
+  greet:
     steps:
       - name: say-hello
         command: echo "Hello from Kairos!"
@@ -92,14 +92,14 @@ settings:                              # Optional. Per-workflow overrides.
 
 # ─── Jobs ──────────────────────────────────────────────────
 jobs:
-  - name: build
+  build:
     steps:
       - name: compile
         command: cmake --build build/
         working_dir: /src/myapp
         timeout: 300                   # Per-step timeout (seconds)
 
-  - name: test
+  test:
     needs: [build]                     # DAG dependency
     condition: 'job("build").last_success'
     steps:
@@ -107,7 +107,7 @@ jobs:
         command: ctest --output-on-failure
         working_dir: /src/myapp/build
 
-  - name: deploy
+  deploy:
     needs: [test]
     condition: 'job("test").last_success and job("test").finished_within(30m)'
     env:
@@ -131,7 +131,7 @@ jobs:
 | `env` | map[string, string] | no | `{}` | Workflow-level environment variables |
 | `triggers` | list[trigger] | no | `[]` | Scheduling triggers |
 | `settings` | map | no | `{}` | Workflow-level setting overrides |
-| `jobs` | list[job] | **yes** | — | Job definitions |
+| `jobs` | map[string, job] | **yes** | — | Job definitions, keyed by job name |
 
 ---
 
@@ -140,9 +140,11 @@ jobs:
 ### Job Schema
 
 ```yaml
-jobs:
-  - name: my-job                       # Required. Unique within workflow.
-    needs: [other-job]                  # Optional. DAG predecessor job names.
+jobs:                                  # Required. A mapping: one key per job.
+  my-job:                               # The key names the job. Unique within the workflow;
+                                        #   `needs` and `${{ jobs.<key>... }}` refer to it.
+    name: "My job"                      # Optional. Display name. Defaults to the key.
+    needs: [other-job]                  # Optional. Keys of the jobs this one waits for.
     condition: 'expression'             # Optional. KEL expression (must be truthy to run).
     continue_on_error: false            # Optional. Continue workflow if this job fails.
     working_dir: /opt/app               # Optional. Default working directory for all steps.
@@ -216,31 +218,31 @@ Jobs with no dependencies (or whose dependencies are satisfied) run **in paralle
 ```yaml
 jobs:
   # Level 0: runs first (parallel)
-  - name: fetch-data
+  fetch-data:
     steps:
       - name: download
         command: curl -o data.csv https://api.example.com/data
 
-  - name: fetch-config
+  fetch-config:
     steps:
       - name: download
         command: curl -o config.json https://api.example.com/config
 
   # Level 1: runs after both Level 0 jobs complete (parallel)
-  - name: transform
+  transform:
     needs: [fetch-data, fetch-config]
     steps:
       - name: process
         command: python3 transform.py data.csv config.json
 
-  - name: validate
+  validate:
     needs: [fetch-data]
     steps:
       - name: check
         command: python3 validate.py data.csv
 
   # Level 2: runs after all Level 1 jobs complete
-  - name: load
+  load:
     needs: [transform, validate]
     steps:
       - name: insert
@@ -833,7 +835,7 @@ Secrets use `${{ secrets.key_name }}` syntax and are resolved at step execution 
 
 ```yaml
 jobs:
-  - name: deploy
+  deploy:
     steps:
       - name: push
         command: ./deploy.sh
@@ -861,7 +863,7 @@ Executes commands inside Docker containers:
 
 ```yaml
 jobs:
-  - name: build-in-container
+  build-in-container:
     runner:
       type: docker
       image: ubuntu:22.04
@@ -974,12 +976,12 @@ triggers:
   - type: manual
 
 jobs:
-  - name: lint
+  lint:
     steps:
       - name: run-linter
         command: flake8 src/ --max-line-length 120
 
-  - name: build
+  build:
     needs: [lint]
     steps:
       - name: compile
@@ -988,7 +990,7 @@ jobs:
           cmake --build build/release -j$(nproc)
         timeout: 600
 
-  - name: test
+  test:
     needs: [build]
     steps:
       - name: unit-tests
@@ -996,7 +998,7 @@ jobs:
       - name: integration-tests
         command: ./scripts/run-integration-tests.sh
 
-  - name: deploy-staging
+  deploy-staging:
     needs: [test]
     condition: 'job("test").last_success and job("test").finished_within(30m)'
     env:
@@ -1016,19 +1018,19 @@ triggers:
     spec: "0 3 * * *"                 # 3 AM daily
 
 jobs:
-  - name: extract
+  extract:
     steps:
       - name: fetch-api
         command: python3 extract.py --output /data/raw/$(date +%Y%m%d).json
         timeout: 1800
 
-  - name: transform
+  transform:
     needs: [extract]
     steps:
       - name: clean
         command: python3 transform.py --input /data/raw/ --output /data/clean/
 
-  - name: load
+  load:
     needs: [transform]
     condition: 'job("transform").last_success'
     steps:

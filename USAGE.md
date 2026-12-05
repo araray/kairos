@@ -592,11 +592,11 @@ triggers:
   - type: cron
     spec: "0 3 * * *"
 jobs:
-  - name: extract
+  extract:
     steps:
       - name: fetch
         command: curl -o /tmp/data.csv https://api.example.com/data
-  - name: transform
+  transform:
     needs: [extract]
     condition: 'job("extract").last_success'
     steps:
@@ -983,7 +983,7 @@ EOF
 cat > /tmp/kairos-dev/workflows/hello.yaml << 'EOF'
 name: hello-world
 jobs:
-  - name: greet
+  greet:
     steps:
       - name: say-hello
         command: echo "Hello from Kairos!"
